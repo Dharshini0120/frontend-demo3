@@ -1,0 +1,124 @@
+stages:
+  - deploy
+
+variables:
+  FRONTEND_DIR: "/root/frontend/apps"
+
+deploy_admin_portal:
+  stage: deploy
+  tags:
+    - react_healthcare
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "feature/template"'
+      when: always
+
+  before_script:
+    # Ensure SSH client is available
+    - 'which ssh-agent || (apt-get update -y && apt-get install -y openssh-client)'
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H "$(echo $DEPLOY_SERVER | cut -d@ -f2)" >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+
+  script:
+    - |
+      ssh -o StrictHostKeyChecking=no $DEPLOY_SERVER << EOF
+      set -euo pipefail
+
+      REPO_URL="$REPO_URL"
+      TARGET_DIR="$FRONTEND_DIR/admin-portal"
+      COMMIT_SHA="$CI_COMMIT_SHA"
+
+      echo "🚀 Deploying Admin Portal commit: \$COMMIT_SHA to [\$TARGET_DIR]"
+
+      # Clean and recreate target directory
+      rm -rf "\$TARGET_DIR"
+      mkdir -p "\$TARGET_DIR"
+      cd "\$TARGET_DIR"
+
+      # Clone repo and checkout the exact commit from CI
+      git clone "\$REPO_URL" . || (echo '❌ ERROR: git clone failed' && exit 1)
+      git fetch origin "\$COMMIT_SHA"
+      git checkout "\$COMMIT_SHA"
+
+      echo "✅ Admin Portal deployed commit: \$(git rev-parse HEAD)"
+
+      # Install dependencies & build
+      npm install --legacy-peer-deps
+      npm run build
+
+      # Stop existing process
+      pkill -f 'npm run serve:admin' || true
+
+      # Start app
+      nohup npm run serve:admin > admin-portal.log 2>&1 &
+      sleep 5
+
+      if pgrep -f 'npm run serve:admin' > /dev/null; then
+        echo '✅ Admin Portal started successfully.'
+      else
+        echo '❌ Admin Portal failed to start.'
+        exit 1
+      fi
+      EOF
+
+deploy_user_portal:
+  stage: deploy
+  tags:
+    - react_healthcare
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "feature/template"'
+      when: always
+
+  before_script:
+    - 'which ssh-agent || (apt-get update -y && apt-get install -y openssh-client)'
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H "$(echo $DEPLOY_SERVER | cut -d@ -f2)" >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+
+  script:
+    - |
+      ssh -o StrictHostKeyChecking=no $DEPLOY_SERVER << EOF
+      set -euo pipefail
+
+      REPO_URL="$REPO_URL"
+      TARGET_DIR="$FRONTEND_DIR/user-portal"
+      COMMIT_SHA="$CI_COMMIT_SHA"
+
+      echo "🚀 Deploying User Portal commit: \$COMMIT_SHA to [\$TARGET_DIR]"
+
+      # Clean and recreate target directory
+      rm -rf "\$TARGET_DIR"
+      mkdir -p "\$TARGET_DIR"
+      cd "\$TARGET_DIR"
+
+      # Clone repo and checkout the exact commit from CI
+      git clone "\$REPO_URL" . || (echo '❌ ERROR: git clone failed' && exit 1)
+      git fetch origin "\$COMMIT_SHA"
+      git checkout "\$COMMIT_SHA"
+
+      echo "✅ User Portal deployed commit: \$(git rev-parse HEAD)"
+
+      # Install dependencies & build
+      npm install --legacy-peer-deps
+      npm run build
+
+      # Stop existing process
+      pkill -f 'npm run serve:user' || true
+
+      # Start app
+      nohup npm run serve:user > user-portal.log 2>&1 &
+      sleep 5
+
+      if pgrep -f 'npm run serve:user' > /dev/null; then
+        echo '✅ User Portal started successfully.'
+      else
+        echo '❌ User Portal failed to start.'
+        exit 1
+      fi
+      EOF
